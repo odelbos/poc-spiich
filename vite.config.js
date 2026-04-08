@@ -1,7 +1,11 @@
 import { defineConfig } from 'vite'
 import { svelte } from '@sveltejs/vite-plugin-svelte'
+import Config from './config'
 
-// https://vite.dev/config/
 export default defineConfig({
   plugins: [svelte()],
+  server: {
+    port: Config.port,
+    strictPort: true
+  },
 })
