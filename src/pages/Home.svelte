@@ -10,6 +10,10 @@ let ws = null
 let conversations = []
 let current = ''
 
+let dom = {
+  box: null,
+}
+
 // -----
 
 async function getToken() {
@@ -18,6 +22,10 @@ async function getToken() {
   })
   const data = await response.json()
   return data.token
+}
+
+function autoScroll() {
+  setTimeout(() => { dom.box.scrollTop = dom.box.scrollHeight }, 50)
 }
 
 // -----
@@ -39,6 +47,7 @@ ws.onMessage = (data) => {
     else {
       current = data.transcript
     }
+    autoScroll()
   }
 }
 
@@ -54,6 +63,7 @@ async function onToggleRecord() {
       }
       current = ''
     }
+    autoScroll()
     if (microphone) {
       microphone.stopRecording()
     }
@@ -97,7 +107,7 @@ async function onToggleRecord() {
 </div>
 
 <div class="box">
-  <div class="scroller">
+  <div class="scroller" bind:this={dom.box}>
     {#each conversations as conv}
       <div class="row">
         <div class="bubble">
