@@ -5,6 +5,9 @@ Realtime Speech-to-Text using Assembly AI and Google translations.
 > [!CAUTION]
 > Not production ready, it's a simple Proof of Concept.
 
+> [!NOTE]
+> You need to use Google Chrome to get translations through `window.Translator`.
+
 ## Install
 
 ```console
