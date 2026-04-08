@@ -1,14 +1,19 @@
 <script>
+import { onMount } from 'svelte'
 import Microphone from '../lib/microphone'
+import Translator from '../lib/translator'
 import AssemblyAIWebSocket from '../lib/assembly_ai_websocket'
 import Config from '../../config'
 
 let isRecording = false
 let microphone = null
+let translator = null
+let translatorProgress = 100
 let ws = null
 
 let conversations = []
 let current = ''
+let currentTranslation = ''
 
 let dom = {
   box: null,
@@ -28,6 +33,36 @@ function autoScroll() {
   setTimeout(() => { dom.box.scrollTop = dom.box.scrollHeight }, 50)
 }
 
+async function onChangeLanguage(e) {
+  translator.create('en', e.target.value)
+}
+
+async function checkUntranslated() {
+  let tmp = []
+  for (let i = 0; i < conversations.length; i++) {
+    let conv = conversations[i]
+    if (conv.tr === null && translator?.isReady()) {
+      let tr = await translator.translate(conv.content)
+      conv.tr = {lg: translator.targetLanguage(), content: tr}
+    }
+    tmp.push(conv)
+  }
+  conversations = tmp
+}
+
+onMount(() => {
+  if (Translator.isAvailable()) {
+    translator = new Translator()
+    translator.onProgress = (percent) => {
+      translatorProgress = percent
+      if (percent == 100) {
+        setTimeout(() => { checkUntranslated() }, 100)
+      }
+    }
+    translator.create('en', 'fr')
+  }
+})
+
 // -----
 
 ws = new AssemblyAIWebSocket()
@@ -41,10 +76,24 @@ ws.onOpen = (_event) => {
 ws.onMessage = (data) => {
   if (data.type === 'Turn') {
     if (data.end_of_turn === true) {
-      conversations = [...conversations, {lg: 'en', content: data.transcript, tr: null}]
+      if (translator?.isReady()) {
+        translator.translate(data.transcript, (text) => {
+          conversations = [...conversations, {lg: "en", content: data.transcript, tr: {lg: translator.targetLanguage(), content: text}}]
+        })
+      }
+      else {
+          conversations = [...conversations, {lg: "en", content: data.transcript, tr: null}]
+      }
       current = ''
+      currentTranslation = ''
     }
     else {
+      if (translator?.isReady()) {
+        translator.translate(data.transcript, (text) => { currentTranslation = text })
+      }
+      else {
+          currentTranslation = '-- Waiting translator --'
+      }
       current = data.transcript
     }
     autoScroll()
@@ -59,9 +108,15 @@ async function onToggleRecord() {
       ws.send(JSON.stringify({type: 'Terminate'}))
       ws.close()
       if (current !== '') {
-        conversations = [...conversations, {lg: 'en', content: current, tr: null}]
+        if (translator === null) {
+          conversations = [...conversations, {lg: 'en', content: current, tr: null}]
+        }
+        else {
+          conversations = [...conversations, {lg: 'en', content: current, tr: {lg: translator.targetLanguage(), content: currentTranslation}}]
+        }
       }
       current = ''
+      currentTranslation = ''
     }
     autoScroll()
     if (microphone) {
@@ -103,7 +158,20 @@ async function onToggleRecord() {
       {/if}
     </button>
   </div>
-  <div>Right</div>
+  <div>
+    {#if translator !== null}
+      {#if translatorProgress < 100}
+        <span class="downloading">Downloading model {translatorProgress}%</span>
+      {/if}
+      <select on:change={onChangeLanguage}>
+        {#each Translator.languages() as language}
+          <option value="{language.code}">{language.name}</option>
+        {/each}
+      </select>
+    {:else}
+      <p>Translation not available (Need Google Chrome)</p>
+    {/if}
+  </div>
 </div>
 
 <div class="box">
@@ -131,7 +199,11 @@ async function onToggleRecord() {
           <p>{current}</p>
         </div>
         <div class="bubble">
-          <p class="missing">-- Translation not yet available --</p>
+          {#if translator === null}
+            <p class="missing">(Translation not available)</p>
+          {:else}
+            <p>{currentTranslation}</p>
+          {/if}
         </div>
       </div>
     {/if}
@@ -186,6 +258,11 @@ async function onToggleRecord() {
     text-align: right
     margin-bottom: 5px
 
+.downloading
+  display: block
+  color: white
+  margin-right: 1.1em
+
 button
   color: white
   padding: 0.4em 0.7em
@@ -206,4 +283,13 @@ button.stop
 
 button.stop:hover
     background: #d61c1c
+
+select
+  color: white
+  background-color: #2d70df
+  font-size: 0.9em
+  cursor: pointer
+  padding: 0.4em 0.7em
+  border: none
+  border-radius: var(--border-radius)
 </style>
