@@ -3,12 +3,32 @@ import { svelte } from '@sveltejs/vite-plugin-svelte'
 import express from 'express'
 import Config from './config'
 
-async function getToken(expires) {
-  const url = Config.api.url + `token?expires_in_seconds=${expires}`
+const providers = Config.providers
+
+async function getAssemblyAIToken(expires) {
+  const url = providers.assemblyai.api.url + `token?expires_in_seconds=${expires}`
   let response = await fetch(url, {
     method: 'GET',
     headers: {
-      Authorization: Config.api.key,
+      Authorization: providers.assemblyai.api.key,
+    },
+  })
+
+  if (response.status == 200) {
+    const data = await response.json()
+    return data.token
+  }
+  else {
+    return null
+  }
+}
+
+async function getElevenLabsToken() {
+  const url = providers.elevenlabs.api.url + '/v1/single-use-token/realtime_scribe'
+  let response = await fetch(url, {
+    method: 'POST',
+    headers: {
+      'xi-api-key': providers.elevenlabs.api.key,
     },
   })
 
@@ -25,9 +45,14 @@ async function getToken(expires) {
 
 const app = express()
 
-app.get('/token', async (req, res) => {
-  let token = await getToken(60)
-  res.json({token});
+app.get('/token/assemblyai', async (_req, res) => {
+  let token = await getAssemblyAIToken(60)
+  res.json({ token })
+})
+
+app.get('/token/elevenlabs', async (_req, res) => {
+  let token = await getElevenLabsToken()
+  res.json({ token })
 })
 
 function server() {
