@@ -3,8 +3,10 @@ import { onMount } from 'svelte'
 import Microphone from '../lib/microphone'
 import Translator from '../lib/translator'
 import AssemblyAIWebSocket from '../lib/assembly_ai_websocket'
+import ElevenLabsWebSocket from '../lib/elevenlabs_websocket'
 import Config from '../../config'
 
+let provider = 'assemblyai'
 let isRecording = false
 let microphone = null
 let translator = null
@@ -22,7 +24,7 @@ let dom = {
 // -----
 
 async function getToken() {
-  let response = await fetch(`http://localhost:${Config.port}/token`, {
+  let response = await fetch(`http://localhost:${Config.port}/token/${provider}`, {
     method: 'GET',
   })
   const data = await response.json()
@@ -65,39 +67,35 @@ onMount(() => {
 
 // -----
 
-ws = new AssemblyAIWebSocket()
-
-ws.onOpen = (_event) => {
+function onWsOpen(_event) {
   if (microphone) {
     microphone.startRecording()
   }
 }
 
-ws.onMessage = (data) => {
-  if (data.type === 'Turn') {
-    if (data.end_of_turn === true) {
-      if (translator?.isReady()) {
-        translator.translate(data.transcript, (text) => {
-          conversations = [...conversations, {lg: "en", content: data.transcript, tr: {lg: translator.targetLanguage(), content: text}}]
-        })
-      }
-      else {
-          conversations = [...conversations, {lg: "en", content: data.transcript, tr: null}]
-      }
-      current = ''
-      currentTranslation = ''
+function onWsMessage(data) {
+  if (data.type === 'final') {
+    if (translator?.isReady()) {
+      translator.translate(data.text, (text) => {
+        conversations = [...conversations, {lg: "en", content: data.text, tr: {lg: translator.targetLanguage(), content: text}}]
+      })
     }
     else {
-      if (translator?.isReady()) {
-        translator.translate(data.transcript, (text) => { currentTranslation = text })
-      }
-      else {
-          currentTranslation = '-- Waiting translator --'
-      }
-      current = data.transcript
+      conversations = [...conversations, {lg: "en", content: data.text, tr: null}]
     }
-    autoScroll()
+    current = ''
+    currentTranslation = ''
   }
+  else if (data.type === 'partial') {
+    if (translator?.isReady()) {
+      translator.translate(data.text, (text) => { currentTranslation = text })
+    }
+    else {
+      currentTranslation = '-- Waiting translator --'
+    }
+    current = data.text
+  }
+  autoScroll()
 }
 
 // -----
@@ -105,7 +103,6 @@ ws.onMessage = (data) => {
 async function onToggleRecord() {
   if (isRecording) {
     if (ws) {
-      ws.send(JSON.stringify({type: 'Terminate'}))
       ws.close()
       if (current !== '') {
         if (translator === null) {
@@ -126,16 +123,19 @@ async function onToggleRecord() {
   else {
     microphone = new Microphone()
     await microphone.permission()
-    //
-    // TODO: Handle the case when permission was not allowed
-    //
 
     const token = await getToken()
     if (token === null) {
-      alert('Cannot get Assembly AI websocket token')
-      throw 'Cannot get Assembly AI websocket token'
+      alert(`Cannot get ${Config.providers[provider].label} websocket token`)
+      throw `Cannot get ${Config.providers[provider].label} websocket token`
     }
 
+    ws = provider === 'assemblyai'
+      ? new AssemblyAIWebSocket()
+      : new ElevenLabsWebSocket()
+
+    ws.onOpen = onWsOpen
+    ws.onMessage = onWsMessage
     ws.connect(token)
 
     microphone.onAudio = (audioChunk) => {
@@ -143,13 +143,18 @@ async function onToggleRecord() {
     }
   }
 
-  isRecording = ! isRecording
+  isRecording = !isRecording
 }
 </script>
 
 
 <div class="sub-header">
   <div>
+    <select bind:value={provider} disabled={isRecording}>
+      {#each Object.entries(Config.providers) as [key, p]}
+        <option value={key}>{p.label}</option>
+      {/each}
+    </select>
     <button class:stop={isRecording} type="button" on:click={onToggleRecord}>
       {#if isRecording}
         Stop Recording
@@ -221,6 +226,9 @@ async function onToggleRecord() {
   div
     display: flex
     align-items: center
+
+  div:nth-child(1)
+    gap: 0.7em
 
   div:nth-child(2)
     justify-content: right
