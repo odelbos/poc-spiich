@@ -1,5 +1,6 @@
 export default class Translator {
   #translator = null
+  #lastRequest = 0
   onProgress = (_percent) => {}
 
   constructor() {
@@ -9,24 +10,40 @@ export default class Translator {
     return window.Translator !== undefined
   }
 
+  static async availability(source, target) {
+    if (! Translator.isAvailable()) return "unavailable"
+    return window.Translator.availability({
+      sourceLanguage: source,
+      targetLanguage: target,
+    })
+  }
+
   isReady() {
     return this.#translator !== null
   }
 
   async create(source, target) {
     if (! Translator.isAvailable()) throw "Translator not available"
+    const request = ++this.#lastRequest
+    const isCurrent = () => request === this.#lastRequest
     this.#translator = null
     let onProgress = this.onProgress
-    this.#translator = await window.Translator.create({
+    const created = await window.Translator.create({
       sourceLanguage: source,
       targetLanguage: target,
       monitor(m) {
         m.addEventListener("downloadprogress", (e) => {
           let percent = Math.round((e.loaded / e.total) * 100)
-          if (percent != 0) onProgress(percent)
+          if (percent != 0 && isCurrent()) onProgress(percent)
         });
       },
     })
+    if (! isCurrent()) {
+      created.destroy()
+      return false
+    }
+    this.#translator = created
+    return true
   }
 
   sourceLanguage() {

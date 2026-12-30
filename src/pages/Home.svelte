@@ -10,7 +10,9 @@ let provider = 'assemblyai'
 let isRecording = false
 let microphone = null
 let translator = null
-let translatorProgress = 100
+let translatorProgress = 0
+let translatorStatus = 'checking'   // checking | missing | loading | ready | error
+let language = Translator.languages()[0].code
 let ws = null
 
 let conversations = []
@@ -35,21 +37,55 @@ function autoScroll() {
   setTimeout(() => { dom.box.scrollTop = dom.box.scrollHeight }, 50)
 }
 
-async function onChangeLanguage(e) {
-  translator.create('en', e.target.value)
+function onChangeLanguage(e) {
+  language = e.target.value
+  loadTranslator()
+}
+
+async function loadTranslator() {
+  const target = language
+  translatorStatus = 'loading'
+  translatorProgress = 0
+  try {
+    const loaded = await translator.create('en', target)
+    if (! loaded) return
+    translatorStatus = 'ready'
+  }
+  catch (err) {
+    if (target !== language) return
+    console.error('Cannot load the translator:', err)
+    translatorStatus = 'error'
+    return
+  }
+  await checkUntranslated()
+}
+
+async function initTranslator() {
+  let availability = 'downloadable'
+  try {
+    availability = await Translator.availability('en', language)
+  }
+  catch (err) {
+    console.error('Cannot check the translator availability:', err)
+  }
+  if (translatorStatus !== 'checking') return
+  if (availability === 'available') {
+    await loadTranslator()
+  }
+  else {
+    translatorStatus = 'missing'
+  }
 }
 
 async function checkUntranslated() {
-  let tmp = []
   for (let i = 0; i < conversations.length; i++) {
     let conv = conversations[i]
     if (conv.tr === null && translator?.isReady()) {
       let tr = await translator.translate(conv.content)
       conv.tr = {lg: translator.targetLanguage(), content: tr}
     }
-    tmp.push(conv)
   }
-  conversations = tmp
+  conversations = conversations
 }
 
 onMount(() => {
@@ -57,11 +93,8 @@ onMount(() => {
     translator = new Translator()
     translator.onProgress = (percent) => {
       translatorProgress = percent
-      if (percent == 100) {
-        setTimeout(() => { checkUntranslated() }, 100)
-      }
     }
-    translator.create('en', 'fr')
+    initTranslator()
   }
 })
 
@@ -105,7 +138,7 @@ async function onToggleRecord() {
     if (ws) {
       ws.close()
       if (current !== '') {
-        if (translator === null) {
+        if (! translator?.isReady()) {
           conversations = [...conversations, {lg: 'en', content: current, tr: null}]
         }
         else {
@@ -121,6 +154,10 @@ async function onToggleRecord() {
     }
   }
   else {
+    if (translator !== null && ['checking', 'missing', 'error'].includes(translatorStatus)) {
+      loadTranslator()
+    }
+
     microphone = new Microphone()
     await microphone.permission()
 
@@ -165,8 +202,18 @@ async function onToggleRecord() {
   </div>
   <div>
     {#if translator !== null}
-      {#if translatorProgress < 100}
-        <span class="downloading">Downloading model {translatorProgress}%</span>
+      {#if translatorStatus === 'loading'}
+        <span class="downloading">
+          {#if translatorProgress > 0 && translatorProgress < 100}
+            Downloading model {translatorProgress}%
+          {:else}
+            Loading model...
+          {/if}
+        </span>
+      {:else if translatorStatus === 'missing'}
+        <button class="download" type="button" on:click={loadTranslator}>Download translation model</button>
+      {:else if translatorStatus === 'error'}
+        <button class="download" type="button" on:click={loadTranslator}>Translation failed, retry</button>
       {/if}
       <select on:change={onChangeLanguage}>
         {#each Translator.languages() as language}
@@ -281,6 +328,9 @@ button
   font-weight: 600
   border: none
   transition: background 0.2s ease
+
+button.download
+  margin-right: 1.1em
 
 button:hover
   background: #059669
