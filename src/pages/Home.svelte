@@ -4,10 +4,12 @@ import Microphone from '../lib/microphone'
 import Translator from '../lib/translator'
 import AssemblyAIWebSocket from '../lib/assembly_ai_websocket'
 import ElevenLabsWebSocket from '../lib/elevenlabs_websocket'
+import TinyASR from '../lib/tinyasr'
 import Config from '../../config'
 
 let provider = 'assemblyai'
 let isRecording = false
+let speechModelStatus = ''
 let microphone = null
 let translator = null
 let translatorProgress = 0
@@ -101,6 +103,7 @@ onMount(() => {
 // -----
 
 function onWsOpen(_event) {
+  speechModelStatus = ''
   if (microphone) {
     microphone.startRecording()
   }
@@ -133,8 +136,40 @@ function onWsMessage(data) {
 
 // -----
 
+function connectTinyASR() {
+  speechModelStatus = 'Loading speech model...'
+  ws = new TinyASR()
+  ws.onOpen = onWsOpen
+  ws.onMessage = onWsMessage
+  ws.onProgress = (percent) => {
+    speechModelStatus = percent < 100 ? `Downloading speech model ${percent}%` : 'Loading speech model...'
+  }
+  ws.onError = (error) => {
+    if (isRecording) onToggleRecord()
+    alert(`TinyASR failed: ${error?.message ?? error}`)
+  }
+  ws.connect()
+}
+
+async function connectWebSocket() {
+  const token = await getToken()
+  if (token === null) {
+    alert(`Cannot get ${Config.providers[provider].label} websocket token`)
+    throw `Cannot get ${Config.providers[provider].label} websocket token`
+  }
+
+  ws = provider === 'assemblyai'
+    ? new AssemblyAIWebSocket()
+    : new ElevenLabsWebSocket()
+
+  ws.onOpen = onWsOpen
+  ws.onMessage = onWsMessage
+  ws.connect(token)
+}
+
 async function onToggleRecord() {
   if (isRecording) {
+    speechModelStatus = ''
     if (ws) {
       ws.close()
       if (current !== '') {
@@ -161,19 +196,8 @@ async function onToggleRecord() {
     microphone = new Microphone()
     await microphone.permission()
 
-    const token = await getToken()
-    if (token === null) {
-      alert(`Cannot get ${Config.providers[provider].label} websocket token`)
-      throw `Cannot get ${Config.providers[provider].label} websocket token`
-    }
-
-    ws = provider === 'assemblyai'
-      ? new AssemblyAIWebSocket()
-      : new ElevenLabsWebSocket()
-
-    ws.onOpen = onWsOpen
-    ws.onMessage = onWsMessage
-    ws.connect(token)
+    if (provider === 'tinyasr') connectTinyASR()
+    else await connectWebSocket()
 
     microphone.onAudio = (audioChunk) => {
       if (ws.isOpen()) ws.send(audioChunk)
@@ -199,6 +223,9 @@ async function onToggleRecord() {
         Start Recording
       {/if}
     </button>
+    {#if speechModelStatus !== ''}
+      <span class="downloading">{speechModelStatus}</span>
+    {/if}
   </div>
   <div>
     {#if translator !== null}
