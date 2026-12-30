@@ -32,6 +32,14 @@ const config = {
         },
       },
     },
+    tinyasr: {
+      label: 'TinyASR (local)',
+      model: {
+        speechUrl: 'https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models/en-ru-uk.tzf.gz',
+        vadUrl: 'https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models/silero_vad.onnx.gz',
+        language: 'en',
+      },
+    },
   },
 }
 
