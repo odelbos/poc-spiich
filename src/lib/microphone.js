@@ -38,7 +38,7 @@ export default class Microphone {
       const duration = (this.#buffer.length / this.#context.sampleRate) * 1000
       if (duration >= 100) {
         const nbSamples = Math.floor(this.#context.sampleRate * 0.1)
-        const buffer = new Uint8Array(this.#buffer.subarray(0, nbSamples).buffer)
+        const buffer = new Uint8Array(this.#buffer.slice(0, nbSamples).buffer)
         this.#buffer = this.#buffer.subarray(nbSamples)
         if (this.onAudio) this.onAudio(buffer)
       }
